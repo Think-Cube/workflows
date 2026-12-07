@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: CRITICAL,HIGH
+      lowest-provider-versions:
+        description: JSON map of provider local names to the source and lowest version the module supports; the tests also run with exactly these versions
+        required: false
+        type: string
+        default: '{"azurerm": {"source": "hashicorp/azurerm", "version": "5.0.0"}}'
 
 permissions: {}
 
@@ -112,7 +117,8 @@ jobs:
       fail-fast: false
       matrix:
         terraform: ${{ fromJSON(inputs.terraform-versions) }}
-    name: test (${{ matrix.terraform }})
+        providers: [latest, lowest]
+    name: test (${{ matrix.terraform }}, ${{ matrix.providers }} providers)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,13 +127,28 @@ jobs:
         with:
           terraform_version: ${{ matrix.terraform }}
           terraform_wrapper: false
+      - name: Pin the lowest supported provider versions
+        if: matrix.providers == 'lowest'
+        env:
+          PROVIDERS: ${{ inputs.lowest-provider-versions }}
+        run: |
+          # An override file replaces the module's version constraints.
+          {
+            echo 'terraform {'
+            echo '  required_providers {'
+            jq -r 'to_entries[] | "    \(.key) = {\n      source  = \"\(.value.source)\"\n      version = \"= \(.value.version)\"\n    }"' <<< "$PROVIDERS"
+            echo '  }'
+            echo '}'
+          } > ci_lowest_providers_override.tf
+          cat ci_lowest_providers_override.tf
       - name: Run terraform test
         run: |
-          if [ -z "$(find tests -name '*.tftest.hcl' 2>/dev/null)" ]; then
+          if [ -z "$(find tests -maxdepth 1 -name '*.tftest.hcl' 2>/dev/null)" ]; then
             echo "::error::The module has no tests in tests/*.tftest.hcl"
             exit 1
           fi
-          terraform init -backend=false -input=false
+          terraform init -backend=false -input=false -upgrade
+          terraform providers
           terraform test
 
   # A single required check that does not change when the Terraform versions do.

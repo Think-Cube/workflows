@@ -146,7 +146,7 @@ cosign verify ghcr.io/think-cube/charts/<chart>:<version> \
 
 ## terraform-module
 
-Checks a Terraform module that is consumed straight from GitHub, so nothing is published. The `lint` job checks `terraform fmt`, validates the module and every directory in `examples/`, runs TFLint with all rules of the Terraform ruleset and the azurerm ruleset, checks that the tables in the README match `terraform-docs` and scans for misconfigurations with Trivy. The `test` job runs `terraform test` once for every Terraform version, so the oldest supported version is tested too. It fails when the module has no tests.
+Checks a Terraform module that is consumed straight from GitHub, so nothing is published. The `lint` job checks `terraform fmt`, validates the module and every directory in `examples/`, runs TFLint with all rules of the Terraform ruleset and the azurerm ruleset, checks that the tables in the README match `terraform-docs` and scans for misconfigurations with Trivy. The `test` job runs `terraform test` for every Terraform version, each once with the latest providers and once with the lowest versions the module supports, pinned through an override file; that way neither end of a constraint such as `azurerm >= 5.0` goes untested. It fails when the module has no tests in `tests/`.
 
 Write the tests against mocked providers (`mock_provider`) so they need no cloud credentials.
 
@@ -170,10 +170,10 @@ jobs:
   module:
     permissions:
       contents: read
-    uses: Think-Cube/workflows/.github/workflows/terraform-module.yml@v1.4.0
+    uses: Think-Cube/workflows/.github/workflows/terraform-module.yml@v1.5.0
 ```
 
-The scheduled run catches new provider releases that break the module before its users do. Require the `module / lint` and `module / test` checks in the repository's ruleset; `module / test` passes only when the tests pass on every Terraform version.
+The scheduled run catches new provider releases that break the module before its users do. Require the `module / lint` and `module / test` checks in the repository's ruleset; `module / test` passes only when the tests pass on every combination of Terraform and provider versions.
 
 ### Inputs
 
@@ -184,6 +184,7 @@ The scheduled run catches new provider releases that break the module before its
 | `tflint-azurerm-version` | `0.33.0` | azurerm ruleset version, used when the repository has no `.tflint.hcl` |
 | `terraform-docs-version` | `v0.25.1` | terraform-docs version that checks the README |
 | `trivy-severity` | `CRITICAL,HIGH` | Misconfiguration severities that fail the build |
+| `lowest-provider-versions` | `{"azurerm": {"source": "hashicorp/azurerm", "version": "5.0.0"}}` | JSON map of provider local names to the source and lowest supported version |
 
 A `.tflint.hcl` in the repository replaces the default configuration. The README needs `<!-- BEGIN_TF_DOCS -->` and `<!-- END_TF_DOCS -->` markers, and a `.terraform-docs.yml` sets how the tables look.
 
