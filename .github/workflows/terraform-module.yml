@@ -147,7 +147,7 @@ jobs:
             echo "::error::The module has no tests in tests/*.tftest.hcl"
             exit 1
           fi
-          terraform init -backend=false -input=false
+          terraform init -backend=false -input=false -upgrade
           terraform providers
           terraform test
 
