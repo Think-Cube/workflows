@@ -1,0 +1,313 @@
+name: Awesome list site
+
+on:
+  workflow_call:
+    inputs:
+      site-url:
+        description: Public URL of the site, such as https://security.thinkcube.dev/
+        required: true
+        type: string
+      site-description:
+        description: Description for search engines; defaults to the first sentence of the README
+        required: false
+        type: string
+        default: ""
+      mkdocs-material-version:
+        description: Version of MkDocs Material that builds the site
+        required: false
+        type: string
+        default: 9.8.2
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install MkDocs Material
+        env:
+          VERSION: ${{ inputs.mkdocs-material-version }}
+        run: pip install "mkdocs-material==$VERSION"
+      - name: Generate the site from the README
+        env:
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SITE_URL: ${{ inputs.site-url }}
+          SITE_DESCRIPTION: ${{ inputs.site-description }}
+        run: |
+          python3 - README.md "$RUNNER_TEMP/site-src" <<'PY'
+          """Turn an awesome list README into a MkDocs Material site, one page per category."""
+          import json
+          import os
+          import re
+          import sys
+          import unicodedata
+
+          readme_path, out_dir = sys.argv[1], sys.argv[2]
+          repo = os.environ["REPOSITORY"]
+          site_url = os.environ["SITE_URL"]
+          description_override = os.environ.get("SITE_DESCRIPTION", "")
+          branch = os.environ.get("DEFAULT_BRANCH", "main")
+
+          lines = open(readme_path, encoding="utf-8").read().splitlines()
+          heading = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+          entry = re.compile(r"^\s*[*-]\s+\[")
+          skipped = {"contributing", "license", "contents", "table of contents"}
+
+
+          def plain(title):
+              """The heading text without emoji and surrounding symbols."""
+              text = "".join(ch for ch in title if unicodedata.category(ch)[0] in "LNPZ" or ch in "&/+'.-")
+              return re.sub(r"\s+", " ", text).strip(" -/")
+
+
+          def slug(title):
+              text = unicodedata.normalize("NFKD", plain(title)).encode("ascii", "ignore").decode().lower()
+              return re.sub(r"[^a-z0-9]+", "-", text).strip("-") or "section"
+
+
+          def absolute_links(text):
+              """Point relative links, such as CONTRIBUTING.md, at the repository on GitHub."""
+              return re.sub(
+                  r"\]\((?!https?://|mailto:|#)([^)]+)\)",
+                  lambda m: f"](https://github.com/{repo}/blob/{branch}/{m.group(1)})",
+                  text,
+              )
+
+
+          # Title and introduction: the H1 and the text up to the first section heading.
+          title, intro, body_start = repo.split("/")[1], [], 0
+          for index, line in enumerate(lines):
+              match = heading.match(line)
+              if match and len(match.group(1)) == 1:
+                  title = match.group(2)
+                  continue
+              if match:
+                  body_start = index
+                  break
+              if line.startswith("[![") or line.strip() == "---":
+                  continue
+              intro.append(line)
+          intro_text = "\n".join(intro).strip()
+          description = description_override or re.sub(r"\s+", " ", re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", intro_text)).split(". ")[0].strip()
+
+          # Drop sections that belong in the footer, such as Contributing and License.
+          body, skipping, skip_level = [], False, 0
+          for line in lines[body_start:]:
+              match = heading.match(line)
+              if match:
+                  level = len(match.group(1))
+                  if skipping and level <= skip_level:
+                      skipping = False
+                  if plain(match.group(2)).lower() in skipped:
+                      skipping, skip_level = True, level
+              if not skipping and line.strip() != "---":
+                  body.append(line)
+
+          # Pages split on the shallowest heading level with at least three headings.
+          counts = {level: sum(1 for line in body if (m := heading.match(line)) and len(m.group(1)) == level) for level in (2, 3)}
+          page_level = 2 if counts[2] >= 3 else 3
+
+          pages, current = [], None
+          for line in body:
+              match = heading.match(line)
+              if match and len(match.group(1)) <= page_level:
+                  current = {"title": match.group(2), "lines": []}
+                  pages.append(current)
+                  continue
+              if current is None:
+                  continue
+              if match:
+                  # Subsections move up so that the category title is the page's only H1.
+                  line = "#" * (len(match.group(1)) - page_level + 1) + " " + match.group(2)
+              current["lines"].append(line)
+
+          os.makedirs(os.path.join(out_dir, "docs", "assets"), exist_ok=True)
+          nav, cards, total, used = [{"Home": "index.md"}], [], 0, set()
+          for page in pages:
+              count = sum(1 for line in page["lines"] if entry.match(line))
+              if count == 0:
+                  continue
+              name = slug(page["title"])
+              while name in used:
+                  name += "-2"
+              used.add(name)
+              total += count
+              content = f"# {page['title']}\n\n" + absolute_links("\n".join(page["lines"]).strip()) + "\n"
+              with open(os.path.join(out_dir, "docs", f"{name}.md"), "w", encoding="utf-8") as handle:
+                  handle.write(content)
+              nav.append({page["title"]: f"{name}.md"})
+              cards.append(f"-   [__{page['title']}__]({name}.md)\n\n    {count} {'entry' if count == 1 else 'entries'}")
+
+          github = f"https://github.com/{repo}"
+          index = f"""---
+          hide:
+            - navigation
+            - toc
+          ---
+
+          # {title}
+
+          {absolute_links(intro_text)}
+
+          [Browse on GitHub]({github}){{ .md-button }}
+          [Suggest an entry]({github}/blob/{branch}/CONTRIBUTING.md){{ .md-button .md-button--primary }}
+
+          {total} entries in {len(cards)} categories.
+
+          <div class="grid cards" markdown>
+
+          {chr(10).join(cards)}
+
+          </div>
+          """
+          with open(os.path.join(out_dir, "docs", "index.md"), "w", encoding="utf-8") as handle:
+              handle.write(index)
+
+          with open(os.path.join(out_dir, "docs", "assets", "extra.css"), "w", encoding="utf-8") as handle:
+              handle.write("""/* Think-Cube colours, shared with trainings.thinkcube.dev */
+          :root,
+          [data-md-color-scheme="default"] {
+            --md-primary-fg-color: #0a2540;
+            --md-primary-fg-color--light: #1f3b5c;
+            --md-primary-fg-color--dark: #061629;
+            --md-accent-fg-color: #1f6fb5;
+          }
+
+          [data-md-color-scheme="slate"] {
+            --md-primary-fg-color: #0a2540;
+            --md-accent-fg-color: #8cc4ff;
+            --md-typeset-a-color: #5aa8ff;
+          }
+
+          [data-md-color-scheme="slate"] .md-typeset .md-button {
+            color: #5aa8ff;
+            border-color: #5aa8ff;
+          }
+
+          [data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+            color: #fff;
+            background-color: #1f6fb5;
+            border-color: #1f6fb5;
+          }
+          """)
+          with open(os.path.join(out_dir, "docs", "assets", "favicon.svg"), "w", encoding="utf-8") as handle:
+              handle.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#0a2540"/>'
+                           '<path fill="none" stroke="#5aa8ff" stroke-width="1.6" stroke-linejoin="round" d="M12 4.5 19 8.5v7L12 19.5 5 15.5v-7zM5 8.5l7 4 7-4M12 12.5v7"/></svg>\n')
+
+          # JSON is valid YAML, so the configuration needs no YAML library.
+          config = {
+              "site_name": title,
+              "site_description": description,
+              "site_url": site_url,
+              "repo_url": github,
+              "repo_name": repo,
+              "edit_uri": "",
+              "copyright": '© Think-Cube · <a href="https://thinkcube.dev">thinkcube.dev</a>',
+              "theme": {
+                  "name": "material",
+                  "language": "en",
+                  "icon": {"logo": "material/cube-outline", "repo": "fontawesome/brands/github"},
+                  "favicon": "assets/favicon.svg",
+                  "palette": [
+                      {"media": "(prefers-color-scheme: light)", "scheme": "default", "primary": "custom", "accent": "custom",
+                       "toggle": {"icon": "material/weather-night", "name": "Dark mode"}},
+                      {"media": "(prefers-color-scheme: dark)", "scheme": "slate", "primary": "custom", "accent": "custom",
+                       "toggle": {"icon": "material/weather-sunny", "name": "Light mode"}},
+                  ],
+                  "features": ["navigation.top", "navigation.footer", "navigation.tracking", "search.suggest", "search.highlight", "toc.follow"],
+              },
+              "extra_css": ["assets/extra.css"],
+              "extra": {
+                  "generator": False,
+                  "social": [
+                      {"icon": "material/web", "link": "https://thinkcube.dev", "name": "thinkcube.dev"},
+                      {"icon": "fontawesome/brands/github", "link": "https://github.com/Think-Cube", "name": "Think-Cube on GitHub"},
+                  ],
+              },
+              "plugins": ["search"],
+              "markdown_extensions": ["admonition", "attr_list", "md_in_html", "tables", {"toc": {"permalink": True}}],
+              "nav": nav,
+          }
+          with open(os.path.join(out_dir, "mkdocs.yml"), "w", encoding="utf-8") as handle:
+              json.dump(config, handle, ensure_ascii=False, indent=2)
+
+          print(f"{title}: {total} entries on {len(cards)} pages split at heading level {page_level}")
+          PY
+      - name: Build the site
+        run: mkdocs build --strict --config-file "$RUNNER_TEMP/site-src/mkdocs.yml" --site-dir "$GITHUB_WORKSPACE/_site"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref_name == github.event.repository.default_branch && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  links:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the links in the README
+        id: lychee
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          # 403 and 429 come from sites that block automated requests, not from dead links.
+          args: >-
+            --no-progress --max-concurrency 8 --timeout 30 --max-retries 2
+            --accept 200..=299,403,429 --exclude-mail README.md
+          output: ${{ runner.temp }}/links.md
+          format: markdown
+          fail: false
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXIT_CODE: ${{ steps.lychee.outputs.exit_code }}
+        run: |
+          label=broken-links
+          gh label create "$label" --color D93F0B --description "Opened by the weekly link check" --force > /dev/null
+          number=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
+          if [ "$EXIT_CODE" != "0" ]; then
+            {
+              echo "The weekly link check found links in the README that no longer work. Fix or remove them; this issue closes itself once every link works."
+              echo
+              cat "$RUNNER_TEMP/links.md"
+            } > "$RUNNER_TEMP/issue.md"
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/issue.md"
+            else
+              gh issue create --title "Broken links in the list" --label "$label" --body-file "$RUNNER_TEMP/issue.md"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "Every link works again."
+          fi
