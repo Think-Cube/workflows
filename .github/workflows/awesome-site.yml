@@ -280,9 +280,10 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           # 403 and 429 come from sites that block automated requests, not from dead links.
+          # Email addresses are skipped by default.
           args: >-
             --no-progress --max-concurrency 8 --timeout 30 --max-retries 2
-            --accept 200..=299,403,429 --exclude-mail README.md
+            --accept 200..=299,403,429 README.md
           output: ${{ runner.temp }}/links.md
           format: markdown
           fail: false
@@ -294,10 +295,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           EXIT_CODE: ${{ steps.lychee.outputs.exit_code }}
         run: |
+          # lychee exits with 2 for broken links and with 1 when it cannot run at all.
+          if [ "$EXIT_CODE" != "0" ] && [ "$EXIT_CODE" != "2" ]; then
+            echo "::error::lychee failed with exit code $EXIT_CODE before checking the links; see the step above"
+            exit 1
+          fi
           label=broken-links
           gh label create "$label" --color D93F0B --description "Opened by the weekly link check" --force > /dev/null
           number=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
-          if [ "$EXIT_CODE" != "0" ]; then
+          if [ "$EXIT_CODE" = "2" ]; then
             {
               echo "The weekly link check found links in the README that no longer work. Fix or remove them; this issue closes itself once every link works."
               echo
