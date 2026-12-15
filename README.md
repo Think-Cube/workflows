@@ -10,6 +10,7 @@ Reusable GitHub Actions workflows for Think-Cube repositories.
 | [`helm-chart.yml`](.github/workflows/helm-chart.yml) | Lint, validate, install, sign and publish a Helm chart as an OCI artifact |
 | [`terraform-module.yml`](.github/workflows/terraform-module.yml) | Lint, scan and test a Terraform module |
 | [`version-check.yml`](.github/workflows/version-check.yml) | Open an issue when versions Dependabot does not track have newer releases |
+| [`awesome-site.yml`](.github/workflows/awesome-site.yml) | Publish an awesome list README as a searchable MkDocs Material site and check its links |
 
 ## container-image
 
@@ -249,6 +250,54 @@ checks:
 | `note` | Optional instruction shown in the issue |
 
 Versions are compared numerically, and commits by identity. A check that cannot run fails the workflow without affecting the others.
+
+## awesome-site
+
+Publishes an awesome list as a website with the Think-Cube look of [trainings.thinkcube.dev](https://trainings.thinkcube.dev): MkDocs Material with search, a home page with a card per category and a page per category. The README stays the only source; contributors keep editing it, and the site is generated from it on every push.
+
+The generator takes the title and introduction from the top of the README, leaves out the Contributing and License sections, and makes a page of every heading on the shallowest level that has at least three, so lists organised by `##` or by `###` both work. Relative links, such as `CONTRIBUTING.md`, point to the repository on GitHub.
+
+- Pull requests build the site with `mkdocs build --strict`, so a README change that breaks it fails before merge.
+- Pushes to the default branch publish the site to GitHub Pages.
+- Scheduled and manual runs check every link in the README and keep a single issue, labelled `broken-links`, up to date, like `version-check`.
+
+### Usage
+
+```yaml
+name: Site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "37 5 * * 3"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  site:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      issues: write
+    uses: Think-Cube/workflows/.github/workflows/awesome-site.yml@v1.6.0
+    with:
+      site-url: https://security.thinkcube.dev/
+```
+
+Set the repository's Pages source to GitHub Actions; a custom domain stays configured in the Pages settings.
+
+### Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `site-url` | (required) | Public URL of the site |
+| `site-description` | first sentence of the README | Description for search engines |
+| `mkdocs-material-version` | `9.8.2` | Version of MkDocs Material |
 
 ## Versioning
 
