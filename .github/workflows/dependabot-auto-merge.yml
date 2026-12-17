@@ -1,0 +1,49 @@
+name: Dependabot auto-merge
+
+on:
+  workflow_call:
+    inputs:
+      dependency-prefix:
+        description: Merge a Dependabot pull request automatically only when every dependency it updates starts with this prefix
+        required: false
+        type: string
+        default: Think-Cube/workflows/
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    # Called from pull_request_target, so the job must never check out or run the pull request's code.
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Read what the pull request updates
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Approve and enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          PREFIX: ${{ inputs.dependency-prefix }}
+        run: |
+          IFS=',' read -ra names <<< "$NAMES"
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "No dependencies found; leaving the pull request for review"
+            exit 0
+          fi
+          for name in "${names[@]}"; do
+            name="${name# }"
+            if [[ "$name" != "$PREFIX"* ]]; then
+              echo "Updates $name, which is outside $PREFIX; leaving the pull request for review"
+              exit 0
+            fi
+          done
+          if [ "$(gh pr view "$PR_URL" --json reviewDecision --jq .reviewDecision)" != "APPROVED" ]; then
+            gh pr review "$PR_URL" --approve --body "Updates only $PREFIX; merging automatically once the required checks pass."
+          fi
+          # GitHub merges once every required check passes, and never if one fails.
+          gh pr merge "$PR_URL" --auto --squash
