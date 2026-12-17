@@ -11,6 +11,7 @@ Reusable GitHub Actions workflows for Think-Cube repositories.
 | [`terraform-module.yml`](.github/workflows/terraform-module.yml) | Lint, scan and test a Terraform module |
 | [`version-check.yml`](.github/workflows/version-check.yml) | Open an issue when versions Dependabot does not track have newer releases |
 | [`awesome-site.yml`](.github/workflows/awesome-site.yml) | Publish an awesome list README as a searchable MkDocs Material site and check its links |
+| [`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml) | Merge Dependabot updates of these workflows automatically once the required checks pass |
 
 ## container-image
 
@@ -298,6 +299,37 @@ Set the repository's Pages source to GitHub Actions; a custom domain stays confi
 | `site-url` | (required) | Public URL of the site |
 | `site-description` | first sentence of the README | Description for search engines |
 | `mkdocs-material-version` | `9.8.2` | Version of MkDocs Material |
+
+## dependabot-auto-merge
+
+Approves a Dependabot pull request and turns on auto-merge when every dependency it updates is one of these workflows. GitHub then merges it once all required checks pass, and never when one fails. Every other update, such as a base image, a package or a third-party action, still waits for review.
+
+These workflows change only through reviewed pull requests and immutable releases, so moving a repository to a new release needs no second review; the repository's own checks are what protects it.
+
+### Usage
+
+```yaml
+name: Dependabot auto-merge
+
+on: pull_request_target
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: Think-Cube/workflows/.github/workflows/dependabot-auto-merge.yml@v1.7.0
+```
+
+`pull_request_target` gives Dependabot pull requests a token that can approve and merge; the workflow only reads the pull request's metadata and never checks out its code. The repository also needs **Allow auto-merge** and **Allow GitHub Actions to create and approve pull requests** turned on, and required status checks in its ruleset, so that auto-merge has something to wait for.
+
+### Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `dependency-prefix` | `Think-Cube/workflows/` | Merge only when every updated dependency starts with this prefix |
 
 ## Versioning
 
