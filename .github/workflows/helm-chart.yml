@@ -205,7 +205,7 @@ jobs:
           if [ -f "$CHART/artifacthub-repo.yml" ]; then
             echo "file=$CHART/artifacthub-repo.yml" >> "$GITHUB_OUTPUT"
           fi
-      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         if: steps.artifacthub.outputs.file != ''
       - name: Push Artifact Hub metadata
         if: steps.artifacthub.outputs.file != ''
