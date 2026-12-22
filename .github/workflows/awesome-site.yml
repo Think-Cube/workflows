@@ -165,7 +165,7 @@ jobs:
 
           <div class="grid cards" markdown>
 
-          {chr(10).join(cards)}
+          {(chr(10) * 2).join(cards)}
 
           </div>
           """
