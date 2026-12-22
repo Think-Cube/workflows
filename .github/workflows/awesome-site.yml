@@ -59,7 +59,7 @@ jobs:
 
           lines = open(readme_path, encoding="utf-8").read().splitlines()
           heading = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-          entry = re.compile(r"^\s*[*-]\s+\[")
+          entry = re.compile(r"^\s*[*-]\s+\S")  # any list item, including entries without a link
           skipped = {"contributing", "license", "contents", "table of contents"}
 
 
