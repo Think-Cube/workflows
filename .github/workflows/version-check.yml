@@ -71,7 +71,7 @@ jobs:
               source, repository = check["source"], check["repository"]
               if source == "github-release":
                   release = get(f"https://api.github.com/repos/{repository}/releases/latest", github=True)
-                  return release["tag_name"].removeprefix("v"), release["html_url"]
+                  return release["tag_name"].removeprefix(check.get("tag-prefix", "v")), release["html_url"]
               if source == "github-commit":
                   commit = get(f"https://api.github.com/repos/{repository}/commits/HEAD", github=True)
                   return commit["sha"], commit["html_url"]
