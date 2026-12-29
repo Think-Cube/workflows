@@ -248,6 +248,7 @@ checks:
 | `source` | `github-release` (latest release tag), `github-commit` (head of the default branch) or `docker-hub` (highest matching tag) |
 | `repository` | `owner/repo` on GitHub, or `namespace/name` on Docker Hub (`library/<name>` for official images) |
 | `tag-pattern` | For `docker-hub`: tags to consider; its first group, if any, is the version compared |
+| `tag-prefix` | For `github-release`: prefix removed from the release tag before comparing, `v` by default; for example `rel/v` for tags like `rel/v5.6.3` |
 | `note` | Optional instruction shown in the issue |
 
 Versions are compared numerically, and commits by identity. A check that cannot run fails the workflow without affecting the others.
@@ -311,7 +312,7 @@ These workflows change only through reviewed pull requests and immutable release
 ```yaml
 name: Dependabot auto-merge
 
-on: pull_request_target
+on: pull_request
 
 permissions: {}
 
@@ -323,7 +324,7 @@ jobs:
     uses: Think-Cube/workflows/.github/workflows/dependabot-auto-merge.yml@v1.7.0
 ```
 
-`pull_request_target` gives Dependabot pull requests a token that can approve and merge; the workflow only reads the pull request's metadata and never checks out its code. The repository also needs **Allow auto-merge** and **Allow GitHub Actions to create and approve pull requests** turned on, and required status checks in its ruleset, so that auto-merge has something to wait for.
+Dependabot pull requests get a read-only token by default; the `permissions` above raise it so the workflow can approve and merge. The workflow only reads the pull request's metadata and never checks out its code. Don't use `pull_request_target`: GitHub blocks it in public repositories by default. The repository also needs **Allow auto-merge** and **Allow GitHub Actions to create and approve pull requests** turned on, and required status checks in its ruleset, so that auto-merge has something to wait for.
 
 ### Inputs
 
