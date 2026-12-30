@@ -124,6 +124,29 @@ jobs:
                 --selector "app.kubernetes.io/instance=$release" || true
               exit 1
             fi
+            # helm install --wait does not wait for Jobs to finish, so a Job the chart runs on install,
+            # such as a migration or a test run, is checked here before helm test.
+            for job in $(kubectl --namespace "$release" get jobs --output name); do
+              echo "Waiting for $job to finish"
+              state=""
+              for _ in $(seq 120); do
+                state=$(kubectl --namespace "$release" get "$job" \
+                  --output jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}{" "}{end}')
+                case "$state" in
+                  *Complete*|*Failed*) break ;;
+                esac
+                sleep 5
+              done
+              case "$state" in
+                *Complete*) ;;
+                *)
+                  kubectl --namespace "$release" describe "$job"
+                  kubectl --namespace "$release" logs "$job" --all-containers --tail 100 || true
+                  echo "::error::$job did not complete: ${state:-still running after 10 minutes}"
+                  exit 1
+                  ;;
+              esac
+            done
             helm test "$release" --namespace "$release" --logs
             echo "::endgroup::"
           done
