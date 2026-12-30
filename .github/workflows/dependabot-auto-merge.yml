@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   auto-merge:
-    # Called from pull_request_target, so the job must never check out or run the pull request's code.
+    # Runs with a token that can approve and merge, so the job must never check out or run the pull request's code.
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     permissions:
