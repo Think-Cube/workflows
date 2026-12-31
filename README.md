@@ -261,7 +261,7 @@ The generator takes the title and introduction from the top of the README, leave
 
 - Pull requests build the site with `mkdocs build --strict`, so a README change that breaks it fails before merge.
 - Pushes to the default branch publish the site to GitHub Pages.
-- Scheduled and manual runs check every link in the README and keep a single issue, labelled `broken-links`, up to date, like `version-check`.
+- Scheduled and manual runs check every link in the README and keep a single issue, labelled `broken-links`, up to date, like `version-check`. Links that only time out are shown as a warning on the run instead of opening the issue, since a slow server is not a dead link.
 
 ### Usage
 
@@ -286,7 +286,7 @@ jobs:
       pages: write
       id-token: write
       issues: write
-    uses: Think-Cube/workflows/.github/workflows/awesome-site.yml@v1.6.0
+    uses: Think-Cube/workflows/.github/workflows/awesome-site.yml@v1.9.1
     with:
       site-url: https://security.thinkcube.dev/
 ```

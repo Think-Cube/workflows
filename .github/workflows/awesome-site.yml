@@ -300,10 +300,26 @@ jobs:
             echo "::error::lychee failed with exit code $EXIT_CODE before checking the links; see the step above"
             exit 1
           fi
-          label=broken-links
+          # lychee also exits with 2 when links only timed out. A slow server is not a dead link,
+          # so the issue is opened only for real errors, read from the report's summary table.
+          # If the table cannot be read, every failure counts, as before.
+          count() {
+            awk -F'|' -v row="$1" 'substr($0, 1, 1) == "|" && index($2, row) { gsub(/[^0-9]/, "", $3); print $3; exit }' "$RUNNER_TEMP/links.md"
+          }
+          broken=false
+          if [ "$EXIT_CODE" = "2" ]; then
+            errors=$(count Errors)
+            timeouts=$(count Timeouts)
+            if [ "$errors" = "0" ]; then
+              echo "::warning::${timeouts:-Some} links timed out; they are not reported as broken unless they fail with an error"
+            else
+              broken=true
+            fi
+          fi
+          label="broken-links"
           gh label create "$label" --color D93F0B --description "Opened by the weekly link check" --force > /dev/null
           number=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
-          if [ "$EXIT_CODE" = "2" ]; then
+          if [ "$broken" = "true" ]; then
             {
               echo "The weekly link check found links in the README that no longer work. Fix or remove them; this issue closes itself once every link works."
               echo
